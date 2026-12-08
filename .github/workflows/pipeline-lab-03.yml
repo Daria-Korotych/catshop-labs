@@ -25,6 +25,10 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/_build-and-test.yml
+    # the called workflow gets no more rights than this job gives it
+    permissions:
+      contents: read
+      packages: write
     with:
       image: ghcr.io/daria-korotych/catshop-labs
       tag: ${{ github.sha }}
