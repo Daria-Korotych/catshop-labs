@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 .venv/
 data/
+# tests and docs are not part of the image
 tests/
 requirements-dev.txt
 *.md
