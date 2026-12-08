@@ -1,0 +1,50 @@
+name: pipeline-lab-03
+
+on:
+  push:
+    paths:
+      - "lab-03/**"
+      - "!lab-03/published.txt"
+      - "!lab-03/*.md"
+      - ".github/workflows/pipeline-lab-03.yml"
+      - ".github/workflows/_*.yml"
+      - ".github/actions/**"
+  pull_request:
+    paths:
+      - "lab-03/**"
+      - "!lab-03/published.txt"
+      - "!lab-03/*.md"
+      - ".github/workflows/pipeline-lab-03.yml"
+      - ".github/workflows/_*.yml"
+      - ".github/actions/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      image: ghcr.io/daria-korotych/catshop-labs
+      tag: ${{ github.sha }}
+      # only a push publishes; a pull request builds and stops
+      publish: ${{ github.event_name == 'push' }}
+
+  qa:
+    needs: build
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image: ${{ needs.build.outputs.ref }}
+
+  promote:
+    needs: [build, qa]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: line for lab-03/published.txt
+        env:
+          REF: ${{ needs.build.outputs.ref }}
+        run: |
+          echo "$REF"
+          echo "$REF" >> "$GITHUB_STEP_SUMMARY"
