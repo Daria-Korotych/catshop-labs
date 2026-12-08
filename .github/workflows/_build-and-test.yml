@@ -35,6 +35,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pip
+          # a new key is saved when dependencies change; restore-keys reuses the last cache
+          key: pip-${{ runner.os }}-3.12-${{ hashFiles('requirements*.txt') }}
+          restore-keys: pip-${{ runner.os }}-3.12-
       - uses: ./.github/actions/install-and-test
         with:
           working-directory: lab-03
@@ -64,3 +70,6 @@ jobs:
           tags: ${{ inputs.image }}:${{ inputs.tag }}
           # ties the image to the commit it was built from
           labels: org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=lab-03
+          # mode=max: pip install runs in the build stage, and the default (min) does not save that stage
+          cache-to: type=gha,scope=lab-03,mode=max
