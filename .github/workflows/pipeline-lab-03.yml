@@ -19,6 +19,12 @@ on:
       - ".github/actions/**"
   workflow_dispatch:
 
+# one run per branch or pull request. A pull request run only builds, so a newer push
+# may cancel it; a push run publishes, so it always finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
