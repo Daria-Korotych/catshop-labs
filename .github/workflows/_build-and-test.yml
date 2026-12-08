@@ -39,7 +39,8 @@ jobs:
         with:
           path: ~/.cache/pip
           # a new key is saved when dependencies change; restore-keys reuses the last cache
-          key: pip-${{ runner.os }}-3.12-${{ hashFiles('requirements*.txt') }}
+          # hashFiles paths start at the repository root
+          key: pip-${{ runner.os }}-3.12-${{ hashFiles('lab-03/requirements*.txt') }}
           restore-keys: pip-${{ runner.os }}-3.12-
       - uses: ./.github/actions/install-and-test
         with:
