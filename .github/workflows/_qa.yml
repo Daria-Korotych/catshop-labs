@@ -1,0 +1,41 @@
+# Runs the QA suite against one image, pulled by the exact reference it is given.
+name: _ qa
+
+on:
+  workflow_call:
+    inputs:
+      image:
+        description: image@digest to test
+        required: true
+        type: string
+
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    env:
+      QA_IMAGE: ${{ inputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: pull the image
+        run: docker pull "$QA_IMAGE"
+
+      - name: start the stack
+        run: docker compose -f lab-03/qa/compose.qa.yaml up -d --wait
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: install qa dependencies
+        run: pip install -r lab-03/requirements-dev.txt requests==2.32.3
+
+      - name: run qa
+        env:
+          QA_BASE_URL: http://localhost:8080
+        run: python -m pytest lab-03/qa -q
+
+      # the stack must not outlive a failed run
+      - name: stop the stack
+        if: always()
+        run: docker compose -f lab-03/qa/compose.qa.yaml down -v

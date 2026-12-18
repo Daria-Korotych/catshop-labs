@@ -1,0 +1,1 @@
+ghcr.io/daria-korotych/catshop-labs@sha256:6ec428c380b5fd097898a418cbbee2b24f45562823ce2fa87866b3a4033c42ea
