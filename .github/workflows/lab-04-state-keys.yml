@@ -1,0 +1,41 @@
+# Bonus "The state is a secret": read the lab-04 state and print only the
+# attribute names. A pipeline log is not a private place, so values never leave
+# the runner.
+name: lab 4 · state keys
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [lab-04-bonus]
+    paths: [".github/workflows/lab-04-state-keys.yml"]
+
+permissions:
+  contents: read
+  id-token: write   # the state token is this run's OIDC token
+
+jobs:
+  keys:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lab-04/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ github.repository_owner }}
+          state_name: lab-04
+      - run: >-
+          terraform init -input=false
+          -backend-config="address=${{ steps.state.outputs.address }}"
+          -backend-config="lock_address=${{ steps.state.outputs.lock_address }}"
+          -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
+      - name: key names only, never values
+        run: |
+          terraform state pull > "$RUNNER_TEMP/state.json"
+          jq '[.resources[].instances[].attributes | keys] | flatten | unique' "$RUNNER_TEMP/state.json"
+          jq -r '.resources[] | select(.type == "random_password") | "\(.type).\(.name): \(.instances[0].attributes | keys | join(", "))"' "$RUNNER_TEMP/state.json"
