@@ -16,18 +16,54 @@ Nothing here reads a file to decide how to behave and nothing here knows the
 name of a machine. Everything comes from the environment, which is the whole
 reason one image can be two environments.
 
-Do not change this file in lab 5. Lab 6 changes it, and that is lab 6.
+Lab 6 adds /metrics, JSON logs with a request id, and /boom.
 """
 import hashlib
 import json
+import logging
 import os
 import socket
 import time
+import uuid
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+import flask.cli
+from flask import Flask, Response, g, has_request_context, jsonify, request
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from werkzeug.exceptions import HTTPException
 
 app = Flask(__name__)
+
+
+# ── logs: one JSON object per line, on stdout ────────────────────────────────
+def log(level, message, **fields):
+    """Every line is JSON and, inside a request, carries that request's id."""
+    line = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "level": level, "msg": message}
+    if has_request_context() and "request_id" in g:
+        line["request_id"] = g.request_id
+    line.update(fields)
+    print(json.dumps(line), flush=True)
+
+
+# The dev server's banner and access log are plain text on stderr. Our own
+# access line replaces them, so nothing on the container's output is not JSON.
+flask.cli.show_server_banner = lambda *args, **kwargs: None
+logging.getLogger("werkzeug").disabled = True
+
+# ── metrics ──────────────────────────────────────────────────────────────────
+# Labels are the route template and the status, never the raw path or the
+# request id: both are bounded, so the number of series is too.
+REQUESTS = Counter("app_requests_total", "Requests served", ["route", "method", "status"])
+ERRORS = Counter("app_errors_total", "Responses with a 5xx status", ["route"])
+# Most requests here take 1-20 ms; a database that does not answer takes up to
+# the 3 s connect timeout. The buckets are dense where the traffic is and end
+# just above that timeout, so the slow end has its own bucket.
+LATENCY = Histogram(
+    "app_request_seconds",
+    "Request duration",
+    ["route"],
+    buckets=(0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 3.5),
+)
 
 # ── what the environment decides ─────────────────────────────────────────────
 # The name of the environment. Deliberately NOT part of the configuration hash
@@ -118,12 +154,12 @@ def init_db():
                     "CREATE TABLE IF NOT EXISTS visits ("
                     "  id serial PRIMARY KEY, at timestamptz DEFAULT now())"
                 )
-            print(f"db ready after {attempt} attempt(s)", flush=True)
+            log("info", "db ready", attempts=attempt)
             return True
         except Exception as exc:  # noqa: BLE001 — any driver error means "not yet"
-            print(f"db not ready ({attempt}/{DB_RETRIES}): {exc}", flush=True)
+            log("warning", "db not ready", attempt=attempt, of=DB_RETRIES, error=str(exc)[:200])
             time.sleep(1)
-    print("giving up on the database — /visits will answer 503", flush=True)
+    log("error", "giving up on the database, /visits will answer 503")
     return False
 
 
@@ -141,7 +177,59 @@ def bump_file():
     return n
 
 
+# ── every request: an id, a log line, and the three metrics ─────────────────
+def _route():
+    """The route template, not the path: /cats?page=7 is still /cats."""
+    return request.url_rule.rule if request.url_rule else "unmatched"
+
+
+@app.before_request
+def start_request():
+    g.request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+    g.started = time.perf_counter()
+    if request.path != "/metrics":
+        log("info", "request started", method=request.method, route=_route())
+
+
+@app.after_request
+def finish_request(response):
+    response.headers["X-Request-ID"] = g.request_id
+    if request.path == "/metrics":
+        return response
+    route = _route()
+    seconds = time.perf_counter() - g.started
+    REQUESTS.labels(route, request.method, str(response.status_code)).inc()
+    LATENCY.labels(route).observe(seconds)
+    if response.status_code >= 500:
+        ERRORS.labels(route).inc()
+    log("info", "request finished", method=request.method, route=route,
+        status=response.status_code, ms=round(seconds * 1000, 2))
+    return response
+
+
+@app.errorhandler(Exception)
+def unexpected(exc):
+    # A 404 or 405 is the caller's mistake, not ours: let it through as itself,
+    # so a mistyped URL does not move the error counter.
+    if isinstance(exc, HTTPException):
+        return exc
+    log("error", "unhandled error", error=repr(exc)[:200])
+    return jsonify(error="internal error", request_id=g.get("request_id")), 500
+
+
 # ── routes ───────────────────────────────────────────────────────────────────
+@app.get("/metrics")
+def metrics():
+    """Prometheus text format, for the course scraper (one copy per target)."""
+    return Response(generate_latest(), mimetype=CONTENT_TYPE_LATEST)
+
+
+@app.get("/boom")
+def boom():
+    """A 500 on purpose, to see the error counter move and nothing else."""
+    raise RuntimeError("boom on purpose")
+
+
 @app.get("/health")
 def health():
     """Liveness. Says nothing about the database, on purpose."""
@@ -221,11 +309,8 @@ if __name__ == "__main__":
     if DATABASE_URL:
         init_db()
     port = int(os.environ.get("PORT", "8080"))
-    print(
-        f"catshop up on {port} env={APP_ENV} config={config_hash()} "
-        f"store={'postgres' if DATABASE_URL else COUNTER_FILE}",
-        flush=True,
-    )
+    log("info", "catshop up", port=port, env=APP_ENV, config=config_hash(),
+        store="postgres" if DATABASE_URL else str(COUNTER_FILE))
     # Threaded, single process. One process is why a counter in memory is a
     # counter, which matters the moment lab 6 adds one.
     app.run(host="0.0.0.0", port=port, threaded=True)
