@@ -1,0 +1,23 @@
+# Rendered by templatefile(). The server lines come from the web resource, so
+# a new count changes this list without anyone editing the file.
+
+upstream web {
+    # nginx has one worker per CPU, and each worker would take turns on its
+    # own and start at the first copy. A shared zone gives them one turn order.
+    zone web 64k;
+%{ for b in backends ~}
+    server ${b}:80;
+%{ endfor ~}
+}
+
+server {
+    listen 80;
+
+    location / {
+        proxy_pass http://web;
+
+        # if a copy is down, try the next one inside the same request
+        proxy_next_upstream error timeout;
+        proxy_connect_timeout 2s;
+    }
+}
