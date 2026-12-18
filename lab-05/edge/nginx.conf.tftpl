@@ -12,6 +12,18 @@ server {
     }
 %{ for e in envs ~}
 
+    # Metrics: the course scraper fetches over loopback with no
+    # X-Forwarded-For; everything from the internet came through Caddy, which
+    # always sets it. A regex location, so it wins over the prefix route below.
+    location ~ ^/${e}/metrics(/|$) {
+        if ($http_x_forwarded_for != "") {
+            return 404;
+        }
+        set $up_${e} catshop-${e}-proxy;
+        rewrite ^/${e}/(.*)$ /$1 break;
+        proxy_pass http://$up_${e}:80;
+    }
+
     location /${e}/ {
         set $up_${e} catshop-${e}-proxy;
         # proxy_pass with a variable keeps the full URI, so the prefix is cut here.

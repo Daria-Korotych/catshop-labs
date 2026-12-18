@@ -12,6 +12,13 @@ upstream app {
 server {
     listen 80;
 
+    # One scrape target per copy, from the same list as the upstream: each copy
+    # counts in its own memory, so a scrape through the balancer would read a
+    # different copy each time and see counters jump backwards.
+%{ for i, b in backends ~}
+    location = /metrics/${i} { proxy_pass http://${b}:8080/metrics; }
+%{ endfor ~}
+
     location / {
         proxy_pass http://app;
         proxy_set_header Host $host;
