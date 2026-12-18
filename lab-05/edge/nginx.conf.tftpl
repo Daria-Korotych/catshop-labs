@@ -1,0 +1,24 @@
+# The front door starts before any environment exists, so upstream names are
+# variables: Docker's DNS is asked per request, and a missing one is a 502
+# instead of nginx refusing to start.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server {
+    listen 80;
+
+    # Caddy checks this before it sends anything here.
+    location = /health {
+        return 200 "ok\n";
+    }
+%{ for e in envs ~}
+
+    location /${e}/ {
+        set $up_${e} catshop-${e}-proxy;
+        # proxy_pass with a variable keeps the full URI, so the prefix is cut here.
+        rewrite ^/${e}/(.*)$ /$1 break;
+        proxy_pass http://$up_${e}:80;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+%{ endfor ~}
+}
