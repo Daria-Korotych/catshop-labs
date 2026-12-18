@@ -220,3 +220,12 @@ jobs:
             -backend-config="lock_address=${{ steps.state.outputs.lock_address }}" \
             -backend-config="unlock_address=${{ steps.state.outputs.lock_address }}"
       - run: terraform apply -no-color -auto-approve
+      # Terraform keeps every app image (keep_locally), and each deploy pulls a
+      # new digest; the space has a 2 GB disk quota. Both environments now run
+      # this digest, so any image no container uses can go. A rollback pulls
+      # its old digest again from GHCR.
+      - name: drop images no container uses
+        run: |
+          echo "app images before: $(docker image ls -q "ghcr.io/${GITHUB_REPOSITORY,,}" | wc -l)"
+          docker image prune -af
+          echo "app images after: $(docker image ls -q "ghcr.io/${GITHUB_REPOSITORY,,}" | wc -l)"
