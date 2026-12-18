@@ -84,7 +84,7 @@ resource "docker_container" "app" {
     "APP_ENV=${var.env}",
     "INSTANCE_ID=${var.env}-app-${count.index}",
     "IMAGE_DIGEST=${local.digest}",
-    "DATABASE_URL=postgresql://catshop:${var.db_password}@${docker_container.db.name}:5432/catshop",
+    "DATABASE_URL=postgresql://catshop:${urlencode(var.db_password)}@${docker_container.db.name}:5432/catshop",
     "APP_SECRET=${var.app_secret}",
     "CAT_GREETING=${var.cat_greeting}",
     "LOG_LEVEL=${var.log_level}",

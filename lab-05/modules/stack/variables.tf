@@ -25,7 +25,7 @@ variable "replicas" {
 }
 
 variable "db_password" {
-  description = "Postgres password; also goes into the app's DATABASE_URL, so letters and digits only."
+  description = "Postgres password; URL-encoded where it goes into the app's DATABASE_URL."
   type        = string
   sensitive   = true
 }
